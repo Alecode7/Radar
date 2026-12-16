@@ -1,0 +1,33 @@
+--- a/subsys/mmw/mmw_cmd/src/mmw_shell.c
++++ b/subsys/mmw/mmw_cmd/src/mmw_shell.c
+@@ -0,0 +1,2 @@
++#include "radar_fielddiag.h"
++#include "radar_startup.h"
+@@ -161,0 +164 @@
++    if(!radar_boot_ready()) {mmw_print(shell,"RADAR_START_REJECTED INIT_CHECKS_FAILED RET=-108\n");return -108;}
+@@ -1630,2 +1633,3 @@
+-    {char line[192];int length=snprintf(line,sizeof(line),"PCTL V=1 OP=%08lx%08lx ACTION=%u RET=%d RUN=%u MOUNT=%u HEIGHT=%u PITCH=%u CLOCK_OK=%u\r\n",
+-        (unsigned long)(op>>32),(unsigned long)op,action,ret,running,(unsigned)mount.enabled,(unsigned)mount.height_cm,(unsigned)mount.pitch_deg,(unsigned)hr_clock_ready());
++    {RadarBootSnapshot boot=radar_boot_get();char line[320];int length=snprintf(line,sizeof(line),"PCTL V=1 OP=%08lx%08lx ACTION=%u RET=%d RUN=%u MOUNT=%u HEIGHT=%u PITCH=%u CLOCK_OK=%u BOOT_API=1 TESTED=%lu PASSED=%lu FAILED=%lu FRAMES=%lu FW_ID=" RADAR_FIRMWARE_ID " CAL=%u\r\n",
++        (unsigned long)(op>>32),(unsigned long)op,action,ret,running,(unsigned)mount.enabled,(unsigned)mount.height_cm,(unsigned)mount.pitch_deg,(unsigned)hr_clock_ready(),
++        (unsigned long)boot.tested,(unsigned long)boot.passed,(unsigned long)boot.failed,(unsigned long)boot.frames,mmw_ant_calib_active_origin());
+--- a/subsys/mmw/mmw_cmd_sleep/src/mmw_report.c
++++ b/subsys/mmw/mmw_cmd_sleep/src/mmw_report.c
+@@ -0,0 +1 @@
++#include "radar_startup.h"
+@@ -1145,5 +1146,8 @@
+-	printf("TARGET V=1 X=%d Y=%d Z=%d N=%u SRC=%s\r\n",
+-	       (int)(best_x / best_count),
+-	       (int)(best_y / best_count),
+-	       (int)(best_z / best_count),
+-	       (unsigned int)best_count, source);
++	PointCloud3D centroid = {0};
++	centroid.cart.x = best_x / best_count;
++	centroid.cart.y = best_y / best_count;
++	centroid.cart.z = best_z / best_count;
++	printf("TARGET V=1 X=%d Y=%d Z=%d N=%u SRC=%s IN=%u\r\n",
++	       (int)centroid.cart.x, (int)centroid.cart.y, (int)centroid.cart.z,
++	       (unsigned int)best_count, source,
++	       (unsigned int)sleep_detect_is_point_in_bed_zone(&centroid));
+@@ -1154,0 +1159 @@
++    radar_boot_frame(); /* Count callbacks even with no person or vital estimate. */

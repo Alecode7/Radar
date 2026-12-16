@@ -1,52 +1,24 @@
 # MRS6130 / W803 双芯片睡眠雷达
 
-当前主线：**2026-11-20 W803 P1＋RS6130 V29**。雷达负责5 Hz采集、人员/在床和呼吸；W803负责心率估计、状态与产品协议；PC图形工具用于联调和记录。当前心率方案保留 `double ROTATE16`，每16个频点重新计算旋转起点。
+当前联调主线：**W803 P2 FieldDiag + RS6130 V30 CALREF DIAG**。协议文档 V2.2，线协议 RSP 1.1，业务修订 D0.10（29 类请求、5 类主动上报）。RS6130 负责采样、在床判定和呼吸处理；W803 负责心率估计、监护状态和产品串口；电脑端展示和记录设备结果。
 
-**本版软件检查与目标构建已通过，P1/V29尚待实板烧录验收。** 生理数值准确性未经同期参考设备验证，不能将无可靠估计解释为呼吸暂停，也不能用于医疗诊断。
-
-## 从哪里开始
-
-| 目录 | 内容与状态 |
+| 入口 | 用途 |
 | --- | --- |
-| [w803_protocol_p1](w803_protocol_p1/README.md) | 当前W803应用：心率、快照、独立UART产品协议、配置存储与事件 |
-| [radar_protocol_v29](radar_protocol_v29/README.md) | 配套雷达定制源码：实际启停/安装回执、呼吸确认元数据、整行异步发送 |
-| [协议D0.7](w803_protocol_p1/protocol/协议D0.7_双芯片产品接口.md) | 外部帧结构、21类请求、3类推送、字段与错误码 |
-| [主板C参考](w803_protocol_p1/protocol/reference/README.md) | 可移植C编解码、会话、超时与重试 |
-| [Host](w803_protocol_p1/Host) | Python线参考与图形联调工具 |
-| [w803_live_heart_r1](w803_live_heart_r1/README.md) / [radar_acquisition_v28](radar_acquisition_v28/README.md) | 2026-11-19实板基线源码，供对照与回退准备 |
-| [构建与验证说明](docs/build-and-verification.md) | 外部SDK、工具链、本机路径和可复现验证边界 |
+| [串口协议 V2.2](docs/protocol-v2.2/MRS6130串口通信协议_V2.2.md) / [报文示例](docs/protocol-v2.2/协议报文示例.json) | 六针接线、自检、自动监护、启停和串口交互；示例为仿真数据 |
+| [W803 FieldDiag](w803_protocol_p2_fielddiag/) / [主板 C 参考](w803_protocol_p2_fielddiag/protocol/reference/) | 心率、产品协议、启动控制、安装目标诊断和双芯片版本查询 |
+| [RS6130 V30 定制文件](radar_v30_fielddiag/README.md) | 雷达采集、呼吸、在床和三路补偿来源诊断 |
+| [波形上位机](host_app_p2_waveform/p2_waveform_app.py) / [客户演示界面](host_app_customer/customer_monitor.py) | 02 口原始波形调试；客户界面使用六针产品口 |
 
-### 协议兼容性
+## 运行与验证
 
-当前对外接口为自定义 **RSP 1.1 / D0.7**：`52 53`帧头、显式小端字段、请求序号、CRC16/CCITT-FALSE。R60ABD1手册仅用于功能组织参考；**不兼容厂家`53 59 / SUM / 54 43`帧和厂家上位机**。厂家OTA、睡眠评分和医学分期未实现。
+从仓库根目录安装上位机依赖：`python -m pip install -r host_app_p2_waveform/requirements.txt`（Python 需带 Tkinter）。波形窗口运行 `python -B host_app_p2_waveform/p2_waveform_app.py`；客户界面运行 `python -B host_app_customer/customer_monitor.py`。客户界面可以实时连接模块；实录回放所需的本地采集文件不随仓库提供。
 
-协议覆盖能力/身份/会话/保活、结果查询和推送、雷达实际启停确认、安装目标及实际值、RAM配置和显式NVS保存、8类规则事件、事件分页/确认、监护统计。控制完成以雷达实际回执为准；保持值和保活不续测量年龄，低Q/HCON不默认作为新生理阈值证据。
 
-## 心率与呼吸处理
 
-[W803心率核心](w803_protocol_p1/Algorithm/heart_rate_core.c)使用三天线IQ真实时间戳，经相位展开、去趋势、高通、Hann窗、48—120次/分频谱扫描、天线共识、呼吸谐波检查，再按历史候选确认、平滑、保持和失效规则输出。频谱计算使用双精度沿频率递推并每16点重锚；DIRECT保留作回退。递推与DIRECT在浮点边界处可能作出不同判定，不能宣称两者逐位等价。
+六针产品口使用 115200 8N1、3.3 V TTL，对外提供自检、监护结果和配置控制；02 调试口用于文本流和原始 IQ，六针产品协议不提供原始 IQ。自检和配置可运行 `python w803_protocol_p2_fielddiag/Host/protocol_gui.py`，先安装同目录 `requirements.txt`。
 
-[采样与计算解耦](w803_protocol_p1/App/snapshot_heart.c)：接收持续维护有界历史，计算获取一致快照，确认状态由计算侧顺序更新；结果携带源时间、完成时间、年龄、质量和谐波标记。正常目标为5秒估计更新，是否接受新心率由原确认规则决定。
+[W803 心率核心](w803_protocol_p2_fielddiag/Algorithm/heart_rate_core.c)按三天线 IQ 的真实时间戳计算；频谱采用双精度沿频率递推，每 16 点重算旋转起点。候选还需通过天线一致性、呼吸谐波和历史确认条件，才成为新接受值。PC 界面显示模块结果。保活和保持值不会生成新测量。协议列明功能量程和无值语义。
 
-[雷达呼吸与在床算法](radar_protocol_v29/sdk/project/mmwave/radar_analysis_sleep/app/src/sleep_detect.c)负责点云床区过滤、连续确认/迟滞、静止保活、IQ相位展开、自相关呼吸候选和稳定输出。V29仅给合格新呼吸估计添加序号/时间元数据。当前呼吸名义量程12—24次/分，心率频谱48—120次/分；配置报警阈值不扩大量程。
+W803 构建需要厂商 WM IoT SDK 和目标工具链，默认查找 `w803_sdk/wm_iot_sdk`，也可设置 `SDK_PATH`。Windows 上可运行 `w803_protocol_p2_fielddiag/tools/build_protocol_native.cmd` 和 `build_runtime_native.cmd` 后，再执行 `python -B -m unittest discover -s w803_protocol_p2_fielddiag/tests` 运行离线回归。P1/V29 及[原构建说明](docs/build-and-verification.md)保留供历史对照。
 
-## 运行联调工具
-
-```powershell
-python -m pip install -r w803_protocol_p1/Host/requirements.txt
-python -B w803_protocol_p1/Host/protocol_gui.py
-```
-
-窗口启动不连接串口，点击连接后才通信。产品口为W803 UART1六针无数字TX/RX（模块TX=PB6/J1.2，RX=PB7/J1.5），115200 8N1、3.3V逻辑；02组仍用于W803烧录/文本日志。运行时01组由雷达与W803通信，不并接电脑TX。完整连线、启停与保存步骤见各工程README。
-
-## 验证记录与限制
-
-[交付报告](w803_protocol_p1/verification.json)记录129项软件检查：心率接收/快照/模式回归53、协议33、主板C12、存储5、运行桥10、Python客户端4、雷达适配12。包括4665帧历史输入及189次输出回放；它们是已有本机验证记录，不等于克隆仓库后已自动复测。
-
-原始人体串口日志、历史DLL和对照数据未公开，完整回放需要本地材料。协议、主板客户端、存储和运行桥测试可使用模拟硬件独立执行，见构建说明。真实UART、Flash断电、重启身份、产品通信并行耗时和公司主板接入仍待实板验证。
-
-## 发布范围与历史目录
-
-本仓库提交自研/定制源码、配置、构建脚本、接口参考、黄金帧和验证记录。厂商完整SDK、工具链、安装包、手册、原始人体数据、日志、虚拟环境和烧录镜像保留在本机，未随本次提交发布。使用者须自行取得相应厂商SDK和工具；`radar_*/sdk`仅为需要覆盖到SDK的定制文件，不是完整SDK。
-
-远程原有`firmware/`、`host_algorithm/`、`tests/`和`docs/*.svg`作为算法精简版保留，其[原说明](docs/algorithm-baseline.md)描述较早实现。`host_app/`和根SDK路径下已受控文件属于早期完整项目快照；当前双芯片开发请从P1/V29入口开始。没有为第三方内容新增或推定许可证。
+V2.2 为联调版。历史实板已检查自检、版本、补偿来源、目标诊断及在床出值、离床清值；完整床区覆盖、长期运行和同期参考准确度仍待验证。代码和协议不用于医疗诊断。公开仓库不分发完整厂商 SDK、安装包、烧录镜像、内部日志或人体 IQ；配套固件通过独立交付包提供。

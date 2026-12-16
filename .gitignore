@@ -78,3 +78,17 @@ venv/
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+# Local delivery packages, waveform preferences and per-PC launchers
+/协议交付_*/
+/床区诊断联调_*/
+/成品睡眠雷达*/
+/研发文档/工作日志/
+**/monitor_preferences.json
+*.docx
+*.vbs
+*.lnk
+*.exe
+
+# Generated waveform regression reports
+/host_app_p2_waveform/verification/test-runs/

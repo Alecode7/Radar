@@ -1,0 +1,126 @@
+diff --git a/subsys/mmw/mmw_algorithm/mmw_alg_ant_calibration.c b/subsys/mmw/mmw_algorithm/mmw_alg_ant_calibration.c
+--- a/subsys/mmw/mmw_algorithm/mmw_alg_ant_calibration.c
++++ b/subsys/mmw/mmw_algorithm/mmw_alg_ant_calibration.c
+@@ -41 +41,2 @@ uint32_t ant_calib_data[CALIB_TX_RX_NUM] = {
+-	0x0488070d, 0x04ef0800, 0x039207b5
++	/* Selected reference in RAM representation; Rx2 is already reversed. */
++	0x04edfc2dU, 0x06e5fb7eU, 0xf8010221U
+@@ -49,0 +51,4 @@ extern int mmw_calibration_data(uint8_t *data, int data_len);
++#if (CONFIG_SOC_RS6130)
++#include "mmw_ant_calib_rs6130_impl.h"
++#endif
++
+@@ -207,0 +213,12 @@ int mmw_ant_calib_data_get(uint32_t *data, uint32_t len)
++unsigned mmw_ant_calib_active_origin(void)
++{
++#if (CONFIG_SOC_RS6130)
++    if (calib_last_apply_ret == -EAGAIN && calib_last_record_len == 0 &&
++        strcmp(calib_active_source, "NOT_APPLIED") == 0) return 0;
++    if (calib_last_apply_ret != 0) return 3;
++    if (strcmp(calib_active_source, "FLASH") == 0) return 1;
++    if (strcmp(calib_active_source, "FW_REFERENCE") == 0) return 2;
++#endif
++    return 0;
++}
++
+@@ -242,0 +260,2 @@ void mmw_ant_calib_diagnose(void)
++    calib_printk("CALIB_SOURCE SOURCE=%s LAST_RECORD_LEN=%d APPLY_RET=%d\n",
++                 calib_active_source, calib_last_record_len, calib_last_apply_ret);
+@@ -269,58 +288 @@ int mmw_ant_calib_data_load(void)
+-    uint32_t chip_info[MMW_CALIB_DATA_LEN>>2] = { 0 };
+-    complex16_reim* ptr_calib_data = 0; 
+-
+-    /* 
+-     * Ant data save format in flash:
+-     * RS6130: 
+-     * complex16_reim ant_0,
+-     * complex16_reim ant_1,
+-     * complex16_reim -ant_2
+-     *
+-     * RS6240:
+-     * complex16_reim ant_0,
+-     * complex16_reim ant_1,
+-     * complex16_reim ant_2,
+-     * complex16_reim ant_3,
+-     * complex16_reim ant_4,
+-     * complex16_reim ant_5,
+-     * complex16_reim ant_6,
+-     * complex16_reim ant_7,
+-     * complex16_reim ant_8,
+-     * */
+-    int len = KVF_Load(HWINFO_ID_NVM_ANT_CALIB_1T3R, (uint8_t *)&chip_info[0], HWINFO_SIZE_NVM_MMW_CALIB);
+-    ptr_calib_data = (complex16_reim*)&chip_info[2];
+-    /* ant2 is reversed for rs6130 */
+-    ptr_calib_data->imag = -ptr_calib_data->imag;
+-    ptr_calib_data->real = -ptr_calib_data->real;
+-
+-    if (len == HWINFO_SIZE_NVM_MMW_CALIB) {
+-		ant_calib_data[0] = chip_info[0];
+-		ant_calib_data[1] = chip_info[1];
+-		ant_calib_data[2] = chip_info[2];
+-        chip_info[5]  = chip_info[1];
+-        chip_info[10] = chip_info[2];
+-        chip_info[15] = chip_info[3];
+-        chip_info[16] = chip_info[4] & 0xFFFF;
+-        chip_info[17] = chip_info[4] >> 16;
+-        chip_info[1] = 0;
+-        chip_info[2] = 0;
+-        chip_info[3] = 0;
+-        chip_info[4] = 0;
+-        /* 
+-         * Convert calibration data to chip format:
+-         * chip_info[0] ~ chip_info[15], a 4x4 calibration matrix
+-         * chip_info[16]: fcw
+-         * chip_info[17]: phase
+-        */
+-        int ret = mmw_calibration_data((uint8_t *)&chip_info[0], MMW_CALIB_DATA_LEN);
+-        calib_printk("MIMO Calib Load %d, ret=%d\n", len, ret);
+-        return ret;
+-    } else {
+-		chip_info[0]  = ant_calib_data[0];
+-        chip_info[5]  = ant_calib_data[1];
+-        chip_info[10] = ant_calib_data[2];
+-        chip_info[15] = 2048;
+-        chip_info[16] = (1 << 12);
+-        chip_info[17] = 15561;
+-        return mmw_calibration_data((uint8_t *)&chip_info[0], MMW_CALIB_DATA_LEN);
+-	}
++    return rs6130_ant_calib_load();
+@@ -349,3 +310,0 @@ static const uint32_t calib_original_record[5] = {
+-static const uint32_t calib_sdk_defaults[3] = {
+-    0x0488070dU, 0x04ef0800U, 0x039207b5U
+-};
+@@ -377,4 +336 @@ static int calib_persist_apply(bool restore_default)
+-    uint32_t matrix[MMW_CALIB_DATA_LEN >> 2] = {0};
+-    int ret;
+-
+-    memcpy(runtime, restore_default ? calib_sdk_defaults : calib_original_record, sizeof(runtime));
++    memcpy(runtime, restore_default ? calib_reference_runtime : calib_original_record, sizeof(runtime));
+@@ -382,3 +338 @@ static int calib_persist_apply(bool restore_default)
+-        complex16_reim *ant2 = (complex16_reim *)&runtime[2];
+-        ant2->real = -ant2->real;
+-        ant2->imag = -ant2->imag;
++        runtime[2] = rs6130_calib_reverse_rx2(runtime[2]);
+@@ -386,6 +339,0 @@ static int calib_persist_apply(bool restore_default)
+-    matrix[0] = runtime[0];
+-    matrix[5] = runtime[1];
+-    matrix[10] = runtime[2];
+-    matrix[15] = calib_original_record[3];
+-    matrix[16] = calib_original_record[4] & 0xffffU;
+-    matrix[17] = calib_original_record[4] >> 16;
+@@ -394,5 +342,4 @@ static int calib_persist_apply(bool restore_default)
+-    ret = mmw_calibration_data((uint8_t *)matrix, sizeof(matrix));
+-    if (ret == 0) {
+-        memcpy(ant_calib_data, runtime, sizeof(runtime));
+-    }
+-    return ret;
++    return rs6130_calib_apply_runtime(runtime, calib_original_record[3],
++                                     calib_original_record[4],
++                                     restore_default ? "FW_REFERENCE" : "FLASH",
++                                     restore_default ? -ENOENT : (int)sizeof(calib_original_record));
+diff --git a/subsys/mmw/mmw_algorithm/mmw_alg_ant_calibration.h b/subsys/mmw/mmw_algorithm/mmw_alg_ant_calibration.h
+--- a/subsys/mmw/mmw_algorithm/mmw_alg_ant_calibration.h
++++ b/subsys/mmw/mmw_algorithm/mmw_alg_ant_calibration.h
+@@ -38,0 +39,2 @@ void mmw_ant_calib_diagnose(void);
++/* 0 unknown, 1 Flash, 2 built-in reference, 3 apply failed. */
++unsigned mmw_ant_calib_active_origin(void);
